@@ -1,5 +1,5 @@
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowUpRight,
@@ -17,10 +17,28 @@ import {
   Waves,
   Send,
   Square,
+  TrendingUp,
 } from "lucide-react";
 import "./App.css";
 
 const API_URL = "http://127.0.0.1:8000";
+
+const SKILLS = [
+  { key: "empathy", label: "Empathy", icon: Heart },
+  { key: "consent", label: "Consent", icon: ShieldCheck },
+  { key: "dignity", label: "Dignity", icon: Waves },
+  { key: "communication", label: "Communication", icon: Headphones },
+];
+
+function formatDate(date) {
+  if (!date) return "Date unavailable";
+
+  return new Date(date).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
 
 function App() {
   const [sessionStarted, setSessionStarted] = useState(false);
@@ -34,11 +52,40 @@ function App() {
   const [error, setError] = useState("");
 
   const [feedback, setFeedback] = useState("");
+  const [feedbackScores, setFeedbackScores] = useState(null);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [feedbackError, setFeedbackError] = useState("");
 
+  const [performance, setPerformance] = useState(null);
+  const [performanceLoading, setPerformanceLoading] = useState(true);
+  const [performanceError, setPerformanceError] = useState("");
+
   const recognitionRef = useRef(null);
   const messagesEndRef = useRef(null);
+
+  async function loadPerformance() {
+    try {
+      setPerformanceError("");
+
+      const response = await fetch(`${API_URL}/api/performance`);
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Could not load performance.");
+      }
+
+      setPerformance(data);
+    } catch (err) {
+      console.error("Performance loading error:", err);
+      setPerformanceError("Unable to load performance data.");
+    } finally {
+      setPerformanceLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadPerformance();
+  }, []);
 
   function scrollToBottom() {
     setTimeout(() => {
@@ -74,6 +121,7 @@ function App() {
     setEscalated(false);
 
     setFeedback("");
+    setFeedbackScores(null);
     setFeedbackError("");
     setFeedbackLoading(false);
 
@@ -98,7 +146,13 @@ function App() {
 
     if (!sessionId) return;
 
+    if (messages.length === 0) {
+      setError("Have a conversation with Margaret before ending the session.");
+      return;
+    }
+
     setFeedback("");
+    setFeedbackScores(null);
     setFeedbackError("");
     setFeedbackLoading(true);
     setError("");
@@ -117,24 +171,29 @@ function App() {
       }
 
       setFeedback(data.feedback);
-    } catch (err) {
-      console.error("Feedback error:", err);
-      setFeedbackError(err.message);
-    } finally {
+      setFeedbackScores(data.scores || null);
+
+      // Delete the active session only after feedback succeeds.
       try {
         await fetch(`${API_URL}/api/session/${sessionId}`, {
           method: "DELETE",
         });
-      } catch (err) {
-        console.error("Could not delete session:", err);
+      } catch (deleteError) {
+        console.error("Session cleanup error:", deleteError);
       }
 
       setSessionStarted(false);
       setSessionId(null);
       setInput("");
       setIsListening(false);
-      setLoading(false);
       setEscalated(false);
+
+      await loadPerformance();
+
+    } catch (err) {
+      console.error("Feedback error:", err);
+      setFeedbackError(err.message);
+    } finally {
       setFeedbackLoading(false);
     }
   }
@@ -174,7 +233,7 @@ function App() {
         },
         body: JSON.stringify({
           session_id: sessionId,
-          message: message,
+          message,
         }),
       });
 
@@ -213,7 +272,6 @@ function App() {
       );
 
       setInput(message);
-
       setMessages((previous) => previous.slice(0, -1));
     } finally {
       setLoading(false);
@@ -267,6 +325,11 @@ function App() {
     recognition.start();
   }
 
+  const totalSessions = performance?.total_sessions ?? 0;
+  const averageScore = performance?.average_score;
+  const skillAverages = performance?.skill_averages ?? {};
+  const sessionHistory = performance?.sessions ?? [];
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -286,9 +349,11 @@ function App() {
           <a className="nav-link active" href="#overview">
             <Activity size={18} /> Overview
           </a>
+
           <a className="nav-link" href="#session">
             <MessageCircle size={18} /> Simulation
           </a>
+
           <a className="nav-link" href="#feedback">
             <Heart size={18} /> My performance
           </a>
@@ -353,14 +418,30 @@ function App() {
           </div>
         </section>
 
+        {/* LIVE PERFORMANCE STATISTICS */}
         <section className="stats-grid">
           <div className="stat-card">
             <div className="stat-top">
-              <span>Practice sessions</span>
+              <span>Completed sessions</span>
               <MessageCircle size={18} />
             </div>
-            <strong>01</strong>
-            <small>Your learning journey starts here</small>
+            <strong>
+              {performanceLoading ? "..." : totalSessions}
+            </strong>
+            <small>Your completed conversations</small>
+          </div>
+
+          <div className="stat-card">
+            <div className="stat-top">
+              <span>Average performance</span>
+              <TrendingUp size={18} />
+            </div>
+            <strong>
+              {averageScore !== null && averageScore !== undefined
+                ? `${averageScore}/5`
+                : "—"}
+            </strong>
+            <small>Across your completed sessions</small>
           </div>
 
           <div className="stat-card">
@@ -370,15 +451,6 @@ function App() {
             </div>
             <strong>04</strong>
             <small>Empathy, consent, dignity, communication</small>
-          </div>
-
-          <div className="stat-card">
-            <div className="stat-top">
-              <span>Session duration</span>
-              <Clock3 size={18} />
-            </div>
-            <strong>~ 5 min</strong>
-            <small>Take your time. There is no rush.</small>
           </div>
         </section>
 
@@ -401,7 +473,7 @@ function App() {
                 <img
                   src="/margaret.png"
                   alt="Margaret Wilson, an elderly resident"
-                  />
+                />
                 <div className="character-status">
                   <span /> READY TO MEET YOU
                 </div>
@@ -636,43 +708,189 @@ function App() {
               </div>
             </div>
 
-            {(feedback || feedbackLoading || feedbackError) && (
-              <div className="feedback-card" id="feedback">
-                <div className="feedback-heading">
-                  <div>
-                    <span className="section-kicker">
-                      YOUR SESSION REVIEW
-                    </span>
-                    <h2>Communication feedback</h2>
-                  </div>
-
-                  <span className="feedback-icon">
-                    <CheckCircle2 size={22} />
+            {/* PERFORMANCE DASHBOARD */}
+            <div className="feedback-card" id="feedback">
+              <div className="feedback-heading">
+                <div>
+                  <span className="section-kicker">
+                    YOUR LEARNING ANALYTICS
                   </span>
+                  <h2>My performance</h2>
                 </div>
 
-                {feedbackLoading && (
-                  <p>
-                    Evaluating your conversation. Please wait...
-                  </p>
-                )}
-
-                {feedbackError && (
-                  <p className="chat-error">{feedbackError}</p>
-                )}
-
-                {feedback && (
-                  <div className="feedback-content">
-                    {feedback}
-                  </div>
-                )}
-
-                <p className="feedback-disclaimer">
-                  AI-generated educational feedback. This is not a
-                  validated clinical competency assessment.
-                </p>
+                <span className="feedback-icon">
+                  <TrendingUp size={22} />
+                </span>
               </div>
-            )}
+
+              {performanceError && (
+                <p className="chat-error">{performanceError}</p>
+              )}
+
+              <div className="performance-overview">
+                <div className="performance-total">
+                  <span>COMPLETED SESSIONS</span>
+                  <strong>{performanceLoading ? "..." : totalSessions}</strong>
+                </div>
+
+                <div className="performance-total">
+                  <span>AVERAGE SCORE</span>
+                  <strong>
+                    {averageScore !== null && averageScore !== undefined
+                      ? `${averageScore}/5`
+                      : "—"}
+                  </strong>
+                </div>
+              </div>
+
+              <h3 className="performance-subheading">
+                Your communication skills
+              </h3>
+
+              <div className="performance-skills">
+                {SKILLS.map((skill) => {
+                  const Icon = skill.icon;
+                  const score = skillAverages[skill.key];
+
+                  return (
+                    <div className="performance-skill" key={skill.key}>
+                      <div className="performance-skill-top">
+                        <span>
+                          <Icon size={16} />
+                          {skill.label}
+                        </span>
+                        <strong>
+                          {score !== null && score !== undefined
+                            ? `${score}/5`
+                            : "Not assessed"}
+                        </strong>
+                      </div>
+
+                      <div className="score-track">
+                        <div
+                          className="score-fill"
+                          style={{
+                            width:
+                              typeof score === "number"
+                                ? `${(score / 5) * 100}%`
+                                : "0%",
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="performance-divider" />
+
+              <div className="history-heading">
+                <div>
+                  <h3>Session history</h3>
+                  <p>Your previous learning sessions</p>
+                </div>
+                <span>{totalSessions} TOTAL</span>
+              </div>
+
+              {performanceLoading ? (
+                <div className="performance-empty">
+                  Loading your learning history...
+                </div>
+              ) : sessionHistory.length === 0 ? (
+                <div className="performance-empty">
+                  <div className="sound-circle">
+                    <Heart size={24} />
+                  </div>
+
+                  <h3>Your learning journey starts here.</h3>
+
+                  <p>
+                    Complete a conversation with Margaret to receive
+                    feedback and start tracking your progress.
+                  </p>
+                </div>
+              ) : (
+                <div className="session-history">
+                  {sessionHistory.map((session, index) => (
+                    <div
+                      className="history-item"
+                      key={session.session_id}
+                    >
+                      <div className="history-item-top">
+                        <div className="history-session-number">
+                          <span>{index + 1}</span>
+                          <div>
+                            <strong>Practice session {totalSessions - index}</strong>
+                            <small>
+                              {formatDate(session.completed_at)}
+                            </small>
+                          </div>
+                        </div>
+
+                        <div className="history-score">
+                          <strong>
+                            {session.scores?.overall !== null &&
+                            session.scores?.overall !== undefined
+                              ? `${session.scores.overall}/5`
+                              : "—"}
+                          </strong>
+                          <small>Overall</small>
+                        </div>
+                      </div>
+
+                      <div className="history-mini-scores">
+                        {SKILLS.map((skill) => {
+                          const score =
+                            session.scores?.skills?.[skill.key];
+
+                          return (
+                            <span key={skill.key}>
+                              {skill.label}:{" "}
+                              {score !== null && score !== undefined
+                                ? `${score}/5`
+                                : "N/A"}
+                            </span>
+                          );
+                        })}
+                      </div>
+
+                      <details className="history-feedback">
+                        <summary>View session feedback</summary>
+                        <div className="feedback-content">
+                          {session.feedback}
+                        </div>
+                      </details>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {feedback && (
+                <div className="latest-feedback">
+                  <h3>Latest session feedback</h3>
+                  {feedbackScores?.overall !== null &&
+                    feedbackScores?.overall !== undefined && (
+                      <p className="latest-score">
+                        Overall score: {feedbackScores.overall}/5
+                      </p>
+                    )}
+                  <div className="feedback-content">{feedback}</div>
+                </div>
+              )}
+
+              {feedbackLoading && (
+                <p>Evaluating your conversation. Please wait...</p>
+              )}
+
+              {feedbackError && (
+                <p className="chat-error">{feedbackError}</p>
+              )}
+
+              <p className="feedback-disclaimer">
+                AI-generated educational feedback. This is not a
+                validated clinical competency assessment.
+              </p>
+            </div>
           </div>
 
           <aside className="right-column">

@@ -1048,3 +1048,271 @@
   color: #66736b;
   line-height: 1.6;
 }
+
+.performance-empty {
+  text-align: center;
+  padding: 35px 20px;
+}
+
+.performance-empty .sound-circle {
+  margin: 0 auto 16px;
+}
+
+.performance-empty h3 {
+  font-family: Georgia, serif;
+  font-size: 19px;
+  margin-bottom: 9px;
+}
+
+.performance-empty p {
+  max-width: 420px;
+  margin: 0 auto;
+  color: #858b83;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+
+/* PERFORMANCE DASHBOARD */
+
+.performance-overview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 24px 0;
+}
+
+.performance-total {
+  background: #f6f7f2;
+  border: 1px solid #e9ece3;
+  border-radius: 13px;
+  padding: 18px;
+}
+
+.performance-total span {
+  display: block;
+  color: #858b80;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  margin-bottom: 9px;
+}
+
+.performance-total strong {
+  font-size: 27px;
+  color: #303c32;
+}
+
+.performance-subheading {
+  font-size: 15px;
+  color: #303c32;
+  margin: 25px 0 18px;
+}
+
+.performance-skills {
+  display: grid;
+  gap: 19px;
+}
+
+.performance-skill-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 9px;
+  gap: 12px;
+}
+
+.performance-skill-top span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #485448;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.performance-skill-top strong {
+  font-size: 12px;
+  color: #667567;
+}
+
+.score-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 20px;
+  background: #edf0e9;
+  overflow: hidden;
+}
+
+.score-fill {
+  height: 100%;
+  border-radius: 20px;
+  background: #849c7f;
+  transition: width 0.4s ease;
+}
+
+.performance-divider {
+  height: 1px;
+  background: #eceee8;
+  margin: 28px 0;
+}
+
+.history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.history-heading h3 {
+  font-size: 16px;
+  color: #303c32;
+  margin: 0 0 5px;
+}
+
+.history-heading p {
+  color: #858b80;
+  font-size: 12px;
+  margin: 0;
+}
+
+.history-heading > span {
+  color: #84947f;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+}
+
+.session-history {
+  display: grid;
+  gap: 13px;
+}
+
+.history-item {
+  border: 1px solid #e9ece5;
+  border-radius: 13px;
+  padding: 16px;
+  background: #fff;
+}
+
+.history-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.history-session-number {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.history-session-number > span {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #eef2e9;
+  color: #657c60;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.history-session-number strong {
+  display: block;
+  font-size: 13px;
+  color: #344137;
+}
+
+.history-session-number small {
+  display: block;
+  font-size: 11px;
+  color: #92988e;
+  margin-top: 4px;
+}
+
+.history-score {
+  text-align: right;
+}
+
+.history-score strong {
+  display: block;
+  color: #637e5e;
+  font-size: 18px;
+}
+
+.history-score small {
+  font-size: 10px;
+  color: #92988e;
+}
+
+.history-mini-scores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 15px;
+}
+
+.history-mini-scores span {
+  background: #f4f6f1;
+  color: #677565;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 10px;
+}
+
+.history-feedback {
+  border-top: 1px solid #edf0e9;
+  margin-top: 14px;
+  padding-top: 12px;
+}
+
+.history-feedback summary {
+  color: #61785d;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.history-feedback .feedback-content {
+  margin-top: 13px;
+}
+
+.latest-feedback {
+  margin-top: 25px;
+  padding: 18px;
+  background: #f7f8f4;
+  border-radius: 12px;
+}
+
+.latest-feedback h3 {
+  color: #344137;
+  font-size: 15px;
+  margin: 0 0 10px;
+}
+
+.latest-score {
+  font-size: 13px;
+  font-weight: 700;
+  color: #657e60;
+}
+
+.feedback-content {
+  white-space: pre-wrap;
+  line-height: 1.8;
+  color: #5f695e;
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .performance-overview {
+    grid-template-columns: 1fr;
+  }
+
+  .history-mini-scores span {
+    font-size: 9px;
+  }
+}

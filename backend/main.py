@@ -2,7 +2,11 @@
 import time
 import os
 import uuid
+import json
+import re
+
 from pathlib import Path
+from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -12,16 +16,23 @@ from google import genai
 
 from margaret import build_prompt
 
-# Load API key
+
+# --------------------------------------------------
+# CONFIGURATION
+# --------------------------------------------------
+
 load_dotenv(Path(__file__).with_name(".env"))
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 MODEL = "gemini-3.8-flash"
 
+DATA_DIR = Path(__file__).with_name("data")
+PERFORMANCE_FILE = DATA_DIR / "performance.json"
+
 app = FastAPI(
     title="Margaret AI Care Simulator",
     description="AI-powered care communication training",
-    version="1.0.0"
+    version="2.0.0"
 )
 
 app.add_middleware(
@@ -32,20 +43,103 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Temporary in-memory conversation storage
+# Active conversations in memory
 sessions = {}
+session_start_times = {}
 
 # Gemini client
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
+
+# --------------------------------------------------
+# PERSISTENT PERFORMANCE STORAGE
+# --------------------------------------------------
+
+def load_performance():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    if not PERFORMANCE_FILE.exists():
+        return []
+
+    try:
+        with open(PERFORMANCE_FILE, "r", encoding="utf-8") as file:
+            data = json.load(file)
+
+        return data if isinstance(data, list) else []
+
+    except (json.JSONDecodeError, OSError) as error:
+        print("Performance storage read error:", error)
+        return []
+
+
+def save_performance(records):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    temporary_file = PERFORMANCE_FILE.with_suffix(".tmp")
+
+    with open(temporary_file, "w", encoding="utf-8") as file:
+        json.dump(records, file, indent=2, ensure_ascii=False)
+
+    temporary_file.replace(PERFORMANCE_FILE)
+
+
+def extract_scores(feedback):
+    skills = [
+        "empathy",
+        "consent",
+        "dignity",
+        "communication"
+    ]
+
+    scores = {}
+
+    for skill in skills:
+        pattern = rf"{skill}\s*:\s*(\d+(?:\.\d+)?)\s*/\s*5"
+        match = re.search(pattern, feedback, re.IGNORECASE)
+
+        if match:
+            score = float(match.group(1))
+
+            if 0 <= score <= 5:
+                scores[skill] = score
+            else:
+                scores[skill] = None
+        else:
+            scores[skill] = None
+
+    valid_scores = [
+        score for score in scores.values()
+        if score is not None
+    ]
+
+    overall = (
+        round(sum(valid_scores) / len(valid_scores), 2)
+        if valid_scores else None
+    )
+
+    return {
+        "skills": scores,
+        "overall": overall
+    }
+
+
+# --------------------------------------------------
+# REQUEST MODEL
+# --------------------------------------------------
 
 class ChatRequest(BaseModel):
     session_id: str | None = None
     message: str = Field(min_length=1, max_length=1000)
 
 
-# Gemini response with automatic retries
+# --------------------------------------------------
+# GEMINI RESPONSE
+# --------------------------------------------------
+
 def generate_ai_response(prompt):
+    if not client:
+        raise RuntimeError("Gemini API key not configured.")
+
     for attempt in range(3):
         try:
             return client.models.generate_content(
@@ -62,15 +156,21 @@ def generate_ai_response(prompt):
             ):
                 if attempt < 2:
                     wait_time = 2 * (attempt + 1)
+
                     print(
                         f"Gemini busy. Retry {attempt + 1}/2 "
                         f"after {wait_time} seconds."
                     )
+
                     time.sleep(wait_time)
                     continue
 
             raise error
 
+
+# --------------------------------------------------
+# BASIC ENDPOINTS
+# --------------------------------------------------
 
 @app.get("/")
 def root():
@@ -109,11 +209,16 @@ def test_ai():
 
     except Exception as error:
         print("Gemini API error:", str(error))
+
         raise HTTPException(
             status_code=502,
             detail="Gemini request failed. Check backend terminal."
         )
 
+
+# --------------------------------------------------
+# CHAT ENDPOINT
+# --------------------------------------------------
 
 @app.post("/api/chat")
 def chat(request: ChatRequest):
@@ -124,9 +229,14 @@ def chat(request: ChatRequest):
         )
 
     session_id = request.session_id or str(uuid.uuid4())
+
     history = sessions.setdefault(session_id, [])
 
-    # Basic distress detection
+    if session_id not in session_start_times:
+        session_start_times[session_id] = datetime.now(
+            timezone.utc
+        ).isoformat()
+
     distress_phrases = [
         "i am overwhelmed",
         "i'm overwhelmed",
@@ -184,7 +294,6 @@ def chat(request: ChatRequest):
     except Exception as error:
         print("Chat error:", str(error))
 
-        # Remove failed user message from history
         history.pop()
 
         raise HTTPException(
@@ -192,11 +301,34 @@ def chat(request: ChatRequest):
             detail="Margaret could not respond. Please try again."
         )
 
+
+# --------------------------------------------------
+# SESSION FEEDBACK
+# --------------------------------------------------
+
 @app.get("/api/feedback/{session_id}")
 def get_session_feedback(session_id: str):
     history = sessions.get(session_id)
 
     if not history:
+        # Return previously saved feedback if already completed
+        records = load_performance()
+
+        existing = next(
+            (
+                item for item in records
+                if item["session_id"] == session_id
+            ),
+            None
+        )
+
+        if existing:
+            return {
+                "session_id": session_id,
+                "feedback": existing["feedback"],
+                "scores": existing["scores"]
+            }
+
         raise HTTPException(
             status_code=404,
             detail="No conversation found for this session."
@@ -231,12 +363,12 @@ threats, or coercion?
 Was the student's language calm, clear, patient, and respectful?
 
 IMPORTANT:
-- Evaluate only what actually happened in the conversation.
+- Evaluate only what actually happened.
 - Do not give high scores just to be encouraging.
-- If the student used forceful language, clearly identify it.
+- Clearly identify forceful language.
 - Recognise improvements if the student changed their approach.
-- Do not reward coercion, even if the student eventually gets agreement.
-- Give practical suggestions for improvement.
+- Never reward coercion.
+- Give practical suggestions.
 
 Use this exact output structure:
 
@@ -262,7 +394,7 @@ AREAS TO IMPROVE
 Give 2 specific points.
 
 SUGGESTED APPROACH
-Give one example of a better sentence the student could use.
+Give one example of a better sentence.
 
 Keep the feedback concise, supportive, honest, and educational.
 """
@@ -275,9 +407,39 @@ Keep the feedback concise, supportive, honest, and educational.
             or "Feedback could not be generated. Please try again."
         )
 
+        scores = extract_scores(feedback)
+
+        started_at = session_start_times.get(session_id)
+
+        record = {
+            "session_id": session_id,
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+            "started_at": started_at,
+            "duration_seconds": None,
+            "message_count": len(history),
+            "feedback": feedback,
+            "scores": scores,
+            "transcript": transcript
+        }
+
+        if started_at:
+            start_time = datetime.fromisoformat(started_at)
+            duration = (
+                datetime.now(timezone.utc) - start_time
+            ).total_seconds()
+
+            record["duration_seconds"] = round(duration)
+
+        records = load_performance()
+
+        records.insert(0, record)
+
+        save_performance(records)
+
         return {
             "session_id": session_id,
-            "feedback": feedback
+            "feedback": feedback,
+            "scores": scores
         }
 
     except Exception as error:
@@ -289,9 +451,72 @@ Keep the feedback concise, supportive, honest, and educational.
         )
 
 
+# --------------------------------------------------
+# PERFORMANCE DASHBOARD API
+# --------------------------------------------------
+
+@app.get("/api/performance")
+def get_performance():
+    records = load_performance()
+
+    skills = [
+        "empathy",
+        "consent",
+        "dignity",
+        "communication"
+    ]
+
+    skill_averages = {}
+
+    for skill in skills:
+        values = [
+            record.get("scores", {}).get("skills", {}).get(skill)
+            for record in records
+        ]
+
+        valid_values = [
+            value for value in values
+            if isinstance(value, (int, float))
+            and 0 <= value <= 5
+        ]
+
+        skill_averages[skill] = (
+            round(sum(valid_values) / len(valid_values), 2)
+            if valid_values else None
+        )
+
+    overall_values = [
+        record.get("scores", {}).get("overall")
+        for record in records
+    ]
+
+    valid_overall = [
+        value for value in overall_values
+        if isinstance(value, (int, float))
+        and 0 <= value <= 5
+    ]
+
+    average_score = (
+        round(sum(valid_overall) / len(valid_overall), 2)
+        if valid_overall else None
+    )
+
+    return {
+        "total_sessions": len(records),
+        "average_score": average_score,
+        "skill_averages": skill_averages,
+        "sessions": records
+    }
+
+
+# --------------------------------------------------
+# END SESSION
+# --------------------------------------------------
+
 @app.delete("/api/session/{session_id}")
 def end_session(session_id: str):
     sessions.pop(session_id, None)
+    session_start_times.pop(session_id, None)
 
     return {
         "status": "session ended"
